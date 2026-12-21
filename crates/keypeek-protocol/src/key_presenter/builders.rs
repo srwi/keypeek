@@ -53,6 +53,28 @@ pub fn mod_tap_key(
     }
 }
 
+/// Tap-hold key without a dedicated style: tapping produces `tap_key`, and the bottom strip shows
+/// what holding does.
+pub fn tap_hold_key(tap_key: LayoutKey, hold_key: LayoutKey) -> LayoutKey {
+    let action = match hold_key.symbol {
+        Some(symbol) if hold_key.tap.is_empty() => Label::new(symbol),
+        _ => hold_key.tap,
+    };
+    let hold_label = match hold_key.argument {
+        Some(mods) => Label::new(format!("{}+{}", mods.full, action.full)),
+        None => action,
+    };
+    LayoutKey {
+        // The bottom strip is taken, so the tap's own modifiers move to the top one.
+        behavior: tap_key.argument,
+        argument: Some(hold_label),
+        mod_mask: hold_key.mod_mask,
+        kind: hold_key.kind,
+        layer_ref: hold_key.layer_ref,
+        ..tap_key
+    }
+}
+
 /// One-shot modifier key: shows modifier glyphs as `tap` with an OSM behavior badge.
 pub fn one_shot_mod_key(
     mod_label: Label,
@@ -115,7 +137,7 @@ pub fn mod_combo_key(
                     }
                     _ => None,
                 })
-                .filter(|t| !t.trim().is_empty());
+                .filter(|t| !t.trim().is_empty() && !t.contains(char::is_control));
 
             if let Some(text) = resolved {
                 return LayoutKey {

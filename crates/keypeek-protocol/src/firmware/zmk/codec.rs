@@ -208,7 +208,8 @@ pub fn keyspec_to_zmk(spec: &KeySpec) -> Result<Behavior, DeviceError> {
         | KeySpec::SpaceCadet(_)
         | KeySpec::AutoShift(_)
         | KeySpec::Combo(_)
-        | KeySpec::OneShot(_) => Err(DeviceError::Unsupported(
+        | KeySpec::OneShot(_)
+        | KeySpec::TapHold { .. } => Err(DeviceError::Unsupported(
             "This feature is not supported in ZMK".to_string(),
         )),
         KeySpec::GraveEscape => Ok(Behavior::GraveEscape),

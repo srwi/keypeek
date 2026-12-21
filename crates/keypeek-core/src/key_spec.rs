@@ -439,6 +439,11 @@ pub enum KeySpec {
         tap: HidKey,
         tap_modifiers: Modifiers,
     },
+    /// Any other pair of tap and hold actions, such as a different character on hold.
+    TapHold {
+        tap: Box<KeySpec>,
+        hold: Box<KeySpec>,
+    },
     /// Layer activation (Momentary, Toggle, To, Sticky, LayerMod, Default).
     Layer {
         layer: u8,

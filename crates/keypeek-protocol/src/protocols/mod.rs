@@ -334,6 +334,10 @@ pub enum ConnectionSpec {
         pid: u16,
         transport: ZmkTransportConfig,
     },
+    Rynk {
+        vid: u16,
+        pid: u16,
+    },
 }
 
 #[cfg(test)]

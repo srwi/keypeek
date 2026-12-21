@@ -3,7 +3,7 @@
 <a href="https://ko-fi.com/stephanrwi"><img src="https://img.shields.io/static/v1?label=Buy%20me%20a%20coffee&message=%E2%98%95&logo=Ko-fi&color=%23FF5E5B"/></a>
 <a href="https://paypal.me/rumswinkel"><img src="https://img.shields.io/static/v1?label=Donate&message=%E2%9D%A4&logo=PayPal&color=%23009cde"/></a>
 
-KeyPeek provides real-time layout visualization and an integrated keymap editor for QMK, Vial, and ZMK keyboards, running in two ways:
+KeyPeek provides real-time layout visualization and an integrated keymap editor for QMK, Vial, and ZMK keyboards, plus a live overlay for RMK keyboards, running in two ways:
 
 - **Desktop app:** Designed for active daily use. A live on-screen overlay that mirrors base and momentary layers in real time (especially useful when learning complex layouts or using boards with missing legends), with the ability to tweak keys directly without interrupting your workflow.
 - **Web app:** A zero-install browser editor (USB and bluetooth) focused on inspecting layouts and remapping keys, sending keycode and behavior updates to the device on the fly from any computer.
@@ -114,13 +114,19 @@ KeyPeek will read layout and keymap directly from the device for ZMK without req
 > [!NOTE]
 > If the keyboard has been paired via Bluetooth before enabling raw HID support, re-pairing may be necessary to allow the new communication channel.
 
+### RMK
+
+The desktop app supports RMK firmware built with the [Rynk](https://github.com/rmk-rs/rmk) protocol (version 0.3) and connected over USB. KeyPeek reads the layout and keymap directly from the device, and no additional firmware module is needed.
+
+RMK keyboards are read-only in KeyPeek. To customize the layout, use [Rynkbench](https://colonelpanic8.github.io/rynkbench/), a browser-based configurator for RMK keyboards that use Rynk. If you edit the keymap there or in another tool while KeyPeek is connected, KeyPeek reconnects to show the changes. Pressed keys are not shown while the keyboard is locked.
+
 ## Usage
 
 <img src=".github/assets/edit_key_window.png" alt="Key editor screenshot" width="100%">
 
 ### Connecting
 
-- **Desktop:** Devices are scanned when the app starts. For QMK you will be prompted to select the `keyboard_info.json` generated from your keymap when you connect. For Vial and ZMK, just select the connected device from the dropdown, since they provide layout information directly.
+- **Desktop:** Devices are scanned when the app starts. For QMK you will be prompted to select the `keyboard_info.json` generated from your keymap when you connect. For Vial, ZMK and RMK, just select the connected device from the dropdown, since they provide layout information directly.
 - **Web:** In a browser supporting WebHID, Web Serial, or Web Bluetooth (such as Chrome or Edge), select your keyboard using the browser pairing dialog.
 
 ### Keymap Editor

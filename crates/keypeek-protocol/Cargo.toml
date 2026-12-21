@@ -34,6 +34,7 @@ futures-util = { workspace = true }
 futures-channel = { workspace = true }
 prost = { workspace = true }
 lzma-rs = { workspace = true }
+miniz_oxide = { workspace = true }
 log = { workspace = true }
 qmk-via-api = { workspace = true }
 zmk-studio-api = { workspace = true }

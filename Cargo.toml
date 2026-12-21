@@ -31,6 +31,7 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc",
 futures-channel = "0.3"
 prost = "0.14"
 lzma-rs = "0.3"
+miniz_oxide = "0.8.9"
 qmk-via-api = { version = "0.10.1", default-features = false }
 zmk-studio-api = { version = "0.6.1", default-features = false }
 

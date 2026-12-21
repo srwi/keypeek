@@ -192,7 +192,7 @@ impl KeyDraft {
             | KeySpec::None => {
                 draft.section = EditorSection::Special;
             }
-            KeySpec::Custom(_) => {
+            KeySpec::Custom(_) | KeySpec::TapHold { .. } => {
                 draft.section = EditorSection::Custom;
             }
         }

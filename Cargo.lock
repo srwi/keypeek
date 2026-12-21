@@ -2770,6 +2770,7 @@ dependencies = [
  "keypeek-core",
  "log",
  "lzma-rs",
+ "miniz_oxide",
  "prost",
  "qmk-via-api",
  "serde",

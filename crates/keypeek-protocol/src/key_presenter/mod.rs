@@ -92,6 +92,12 @@ pub fn present_standard_key(spec: &KeySpec, layer_names: &[String]) -> Option<La
             ))
         }
 
+        KeySpec::TapHold { tap, hold } => {
+            let tap = present_standard_key(tap, layer_names).unwrap_or_default();
+            let hold = present_standard_key(hold, layer_names).unwrap_or_default();
+            Some(tap_hold_key(tap, hold))
+        }
+
         KeySpec::Layer { layer, activation } => {
             let (border, argument) = match activation {
                 LayerActivation::Momentary | LayerActivation::TapToggle => {
@@ -659,6 +665,38 @@ mod tests {
             label.argument.as_ref().map(|a| a.full.as_str()),
             Some(keypeek_core::modifier_symbols::MOD_CTRL.full)
         );
+    }
+
+    #[test]
+    fn test_tap_hold() {
+        let press = |id| {
+            Box::new(KeySpec::KeyPress {
+                key: HidKey::keyboard(id),
+                modifiers: Modifiers::default(),
+            })
+        };
+        let key = KeySpec::TapHold {
+            tap: press(0x04),
+            hold: press(0x29), // Escape
+        };
+        let label = present_standard_key(&key, &[]).expect("should resolve");
+        assert_eq!(label.tap.full, "A");
+        assert_eq!(
+            label.argument,
+            present_standard_key(&press(0x29), &[]).map(|k| k.tap)
+        );
+
+        let key = KeySpec::TapHold {
+            tap: press(0x04),
+            hold: Box::new(KeySpec::Layer {
+                layer: 1,
+                activation: LayerActivation::Toggle,
+            }),
+        };
+        let names = ["Base".to_string(), "Nav".to_string()];
+        let label = present_standard_key(&key, &names).expect("should resolve");
+        assert_eq!(label.layer_ref, Some(1));
+        assert_eq!(label.argument.map(|a| a.full).as_deref(), Some("Nav"));
     }
 
     #[test]
