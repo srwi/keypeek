@@ -22,8 +22,7 @@ impl DeviceDriverScanner for ZmkScanner {
 
             devices.push(DiscoveredDevice {
                 base_name: format!("{} [{}]", base_name, sp.port_name),
-                vid: sp.vid,
-                pid: sp.pid,
+                usb_id: Some((sp.vid, sp.pid)),
                 driver_id: "zmk",
                 protocol_label: "ZMK Serial",
                 requires_layout_file: false,
@@ -45,8 +44,7 @@ impl DeviceDriverScanner for ZmkScanner {
                     if ctx.is_claimed(vid, pid) {
                         let has_serial = devices.iter().any(|d| {
                             d.driver_id == "zmk"
-                                && d.vid == vid
-                                && d.pid == pid
+                                && d.usb_id == Some((vid, pid))
                                 && matches!(
                                     d.spec,
                                     ConnectionSpec::Zmk {
@@ -58,8 +56,7 @@ impl DeviceDriverScanner for ZmkScanner {
                         if !has_serial {
                             if let Some(existing) = devices.iter_mut().find(|d| {
                                 d.driver_id == "zmk"
-                                    && d.vid == vid
-                                    && d.pid == pid
+                                    && d.usb_id == Some((vid, pid))
                                     && matches!(
                                         d.spec,
                                         ConnectionSpec::Zmk {
@@ -80,8 +77,7 @@ impl DeviceDriverScanner for ZmkScanner {
 
                     devices.push(DiscoveredDevice {
                         base_name: product.unwrap_or_else(|| ble.display_name.clone()),
-                        vid,
-                        pid,
+                        usb_id: Some((vid, pid)),
                         driver_id: "zmk",
                         protocol_label: "ZMK BLE",
                         requires_layout_file: false,

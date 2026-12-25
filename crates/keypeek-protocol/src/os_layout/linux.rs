@@ -39,7 +39,7 @@ use super::Modifier;
 /// (`drivers/hid/hid-input.c`). 0 marks entries that the kernel leaves
 /// unmapped.
 #[rustfmt::skip]
-const HID_TO_EVDEV: [u8; 256] = [
+pub(crate) const HID_TO_EVDEV: [u8; 256] = [
     // 0x00-0x0F  (0x00-0x03 unmapped) A B C D E F G H I J K L
       0,  0,  0,  0, 30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38,
     // 0x10-0x1F  M N O P Q R S T U V W X Y Z 1 2

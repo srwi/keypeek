@@ -14,9 +14,16 @@ desktop = [
     "serialport",
     "directories",
     "ureq",
+    "kanata",
     "qmk-via-api/hidapi",
     "zmk-studio-api/serial",
     "zmk-studio-api/ble",
+]
+kanata = [
+    "dep:kanata-parser",
+    "dep:kanata-keyberon",
+    "dep:kanata-tcp-protocol",
+    "directories",
 ]
 hidapi = ["dep:hidapi"]
 serialport = ["dep:serialport"]
@@ -43,12 +50,19 @@ hidapi = { workspace = true, optional = true }
 serialport = { workspace = true, optional = true }
 directories = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
+kanata-parser = { workspace = true, optional = true }
+kanata-keyberon = { workspace = true, optional = true }
+kanata-tcp-protocol = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = [
     "Devices_Bluetooth",
     "Devices_Radios",
     "Foundation",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

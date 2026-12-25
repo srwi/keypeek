@@ -259,7 +259,7 @@ impl DeviceConnectionManager {
         if let Some(pos) = self
             .available_devices
             .iter()
-            .position(|d| d.vid == device.vid && d.pid == device.pid)
+            .position(|d| d.same_device(&device))
         {
             self.available_devices[pos] = device;
             pos
@@ -392,16 +392,14 @@ impl DeviceConnectionManager {
         };
 
         let mut spec = selected_device.spec.clone();
-        if selected_device.requires_layout_file {
-            let path = self.layout_file_path.trim();
-            if path.is_empty() {
-                let dev = selected_device.clone();
-                self.state = ConnectionState::RequiresLayoutFile { device: dev };
-                return ConnectOutcome::RequiresLayoutFile;
-            }
-            if let ConnectionSpec::Via { json_path, .. } = &mut spec {
-                *json_path = path.to_string();
-            }
+        let path = self.layout_file_path.trim();
+        if selected_device.requires_layout_file && path.is_empty() {
+            let dev = selected_device.clone();
+            self.state = ConnectionState::RequiresLayoutFile { device: dev };
+            return ConnectOutcome::RequiresLayoutFile;
+        }
+        if !path.is_empty() {
+            spec.set_layout_file(path);
         }
 
         self.last_spec = Some(spec.clone());
@@ -439,6 +437,11 @@ impl DeviceConnectionManager {
                 ConnectionEvent::DeviceLocked(device)
             }
             DeviceError::LayoutFileRequired => {
+                if let Some(idx) = self.selected_device_index {
+                    if let Some(dev) = self.available_devices.get_mut(idx) {
+                        dev.requires_layout_file = true;
+                    }
+                }
                 let mut device = self.selected_or_fallback_device();
                 device.requires_layout_file = true;
                 self.state = ConnectionState::RequiresLayoutFile {
@@ -573,8 +576,7 @@ mod tests {
     fn sample_device(requires_file: bool) -> DiscoveredDevice {
         DiscoveredDevice {
             base_name: "Test Keyboard".to_string(),
-            vid: 0x1234,
-            pid: 0x5678,
+            usb_id: Some((0x1234, 0x5678)),
             driver_id: "test",
             protocol_label: "TestProto",
             requires_layout_file: requires_file,
@@ -730,13 +732,30 @@ mod tests {
     }
 
     #[test]
+    fn kanata_devices_are_identified_by_endpoint() {
+        let device = |address: &str| DiscoveredDevice {
+            driver_id: "kanata",
+            usb_id: None,
+            spec: ConnectionSpec::Kanata {
+                address: Some(address.parse().unwrap()),
+                config_path: None,
+            },
+            ..sample_device(false)
+        };
+        let mut mgr = DeviceConnectionManager::new(vec![], dummy_wake());
+        assert_eq!(mgr.add_device(device("[::1]:5829")), 0);
+        assert_eq!(mgr.add_device(device("[::1]:5830")), 1);
+        assert_eq!(mgr.add_device(device("[0:0:0:0:0:0:0:1]:5829")), 0);
+        assert_eq!(mgr.available_devices().len(), 2);
+    }
+
+    #[test]
     fn test_add_device() {
         let mut mgr = DeviceConnectionManager::new(vec![sample_device(false)], dummy_wake());
         assert_eq!(mgr.available_devices().len(), 1);
 
         let mut new_dev = sample_device(false);
-        new_dev.vid = 0xABCD;
-        new_dev.pid = 0x1234;
+        new_dev.usb_id = Some((0xABCD, 0x1234));
         new_dev.base_name = "New Device".to_string();
 
         let idx = mgr.add_device(new_dev.clone());
@@ -756,7 +775,7 @@ mod tests {
         let dev1 = sample_device(false);
         let mut dev2 = sample_device(false);
         dev2.base_name = "Second Keyboard".to_string();
-        dev2.pid = 0x9999;
+        dev2.usb_id = Some((0x1234, 0x9999));
 
         let mut mgr = DeviceConnectionManager::new(vec![dev1, dev2], dummy_wake());
         mgr.select_device(0);

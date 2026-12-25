@@ -51,8 +51,7 @@ impl DeviceDriverScanner for QmkScanner {
 
             devices.push(DiscoveredDevice {
                 base_name,
-                vid,
-                pid,
+                usb_id: Some((vid, pid)),
                 driver_id,
                 protocol_label,
                 requires_layout_file: false,
@@ -61,7 +60,9 @@ impl DeviceDriverScanner for QmkScanner {
         }
 
         for dev in &devices {
-            ctx.claim(dev.vid, dev.pid);
+            if let Some((vid, pid)) = dev.usb_id {
+                ctx.claim(vid, pid);
+            }
         }
 
         devices
@@ -131,7 +132,7 @@ mod tests {
         let devices = scanner.scan(&mut ctx);
 
         assert_eq!(devices.len(), 1);
-        assert_eq!(devices[0].vid, 0x3333);
+        assert_eq!(devices[0].usb_id, Some((0x3333, 0x4444)));
         assert_eq!(devices[0].protocol_label, "QMK");
         assert!(!devices[0].requires_layout_file);
     }

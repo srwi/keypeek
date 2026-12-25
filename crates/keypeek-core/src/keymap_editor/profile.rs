@@ -142,6 +142,60 @@ pub trait EditorProfile: KeyPresenter + Send + Sync {
     }
 }
 
+/// Generic [`EditorProfile`] for read-only protocols (`WriteSupport::None`).
+#[derive(Debug, Clone, Copy)]
+pub struct ReadOnlyEditorProfile<P> {
+    name: &'static str,
+    presenter: P,
+}
+
+impl<P> ReadOnlyEditorProfile<P> {
+    pub const fn new(name: &'static str, presenter: P) -> Self {
+        Self { name, presenter }
+    }
+}
+
+impl<P: KeyPresenter> KeyPresenter for ReadOnlyEditorProfile<P> {
+    fn present_key(
+        &self,
+        spec: &KeySpec,
+        layer_names: &[String],
+    ) -> Option<crate::layout_key::LayoutKey> {
+        self.presenter.present_key(spec, layer_names)
+    }
+}
+
+impl<P: KeyPresenter + Send + Sync> EditorProfile for ReadOnlyEditorProfile<P> {
+    fn presenter(&self) -> &dyn KeyPresenter {
+        &self.presenter
+    }
+
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn sidebar_sections(&self) -> &[SidebarSection<FeatureManifest>] {
+        &[]
+    }
+
+    fn tap_categories(&self) -> &'static [CandidateGroup] {
+        &[]
+    }
+
+    fn section_groups(&self, _section: EditorSection) -> &'static [CandidateGroup] {
+        &[]
+    }
+
+    fn layer_groups(
+        &self,
+        _layer_count: usize,
+        _layer_names: &[String],
+        _tap: LayerTapTarget,
+    ) -> Vec<CandidateGroup> {
+        Vec::new()
+    }
+}
+
 /// Checks if a device capability filter allows the given editor section.
 fn is_device_section_supported(
     section: EditorSection,

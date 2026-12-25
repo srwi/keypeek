@@ -190,7 +190,10 @@ pub fn draw_overlay_keys_with_pinned(
         );
     }
 
-    if hit_test_enabled && overlay_response.clicked() {
+    if hit_test_enabled
+        && keyboard.write_support() != keypeek_protocol::WriteSupport::None
+        && overlay_response.clicked()
+    {
         if let Some((row, col, target_layer)) = hovered_key {
             if editor.is_key_targeted(row, col) {
                 editor.handle_close_request(Some(keyboard));

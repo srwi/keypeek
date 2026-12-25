@@ -98,6 +98,13 @@ impl KeyPeekAppCore {
             } else {
                 self.connection_mgr
                     .set_preferred_layout_name(Some(name.to_string()));
+                if let Some(dev) = self.connection_mgr.selected_device() {
+                    self.settings
+                        .draft
+                        .preferred_layouts
+                        .insert(dev.persistence_id(), name.to_string());
+                    self.sync_visual_settings();
+                }
             }
         }
     }
@@ -112,6 +119,23 @@ impl KeyPeekAppCore {
 
     /// Initiates connection for the currently selected device in connection_mgr.
     pub fn connect_selected_device(&mut self) -> ConnectOutcome {
+        if self.connection_mgr.preferred_layout_name().is_none() {
+            if let Some(saved_layout) = self
+                .connection_mgr
+                .selected_device()
+                .and_then(|d| {
+                    self.settings
+                        .active
+                        .preferred_layouts
+                        .get(&d.persistence_id())
+                })
+                .cloned()
+            {
+                self.connection_mgr
+                    .set_preferred_layout_name(Some(saved_layout));
+            }
+        }
+
         let outcome = self.connection_mgr.connect(self.settings.overlay_config());
         match &outcome {
             ConnectOutcome::Started => {
