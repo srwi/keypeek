@@ -57,6 +57,12 @@ impl DesktopOverlayApp {
         }
     }
 
+    /// Attaches a shared heatmap aggregate to the desktop application.
+    pub fn with_heatmap(mut self, heatmap: Option<Arc<keypeek_core::Heatmap>>) -> Self {
+        self.core = self.core.with_heatmap(heatmap);
+        self
+    }
+
     /// Background color before egui paints.
     pub fn clear_color(&self) -> egui::Rgba {
         clear_color(self.is_any_window_open())

@@ -1,5 +1,7 @@
+use keypeek_core::Heatmap;
 use keypeek_presentation::{add_phosphor_to_fonts, DesktopOverlayApp, OverlayHost, SettingsStore};
 use keypeek_protocol::{DiscoveredDevice, UiWake};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -20,6 +22,9 @@ impl OverlayHost for EframeHost<'_> {
 
 struct EframeApp {
     app: DesktopOverlayApp,
+    heatmap: Arc<Heatmap>,
+    heatmap_path: Option<PathBuf>,
+    editor_was_open: bool,
     _tray: super::tray::Tray,
     // Undecorated transparent windows don't reliably honor `with_maximized`, so we
     // size to the monitor explicitly once known. Linux never WM-maximizes at all,
@@ -66,6 +71,17 @@ impl eframe::App for EframeApp {
 
         let mut host = EframeHost { ctx: &ctx };
         self.app.ui(&ctx, &mut host);
+
+        let editor_open = self.app.editor.is_open();
+        if self.heatmap.take_flush_now() {
+            super::heatmap_file::flush_heatmap_now(&self.heatmap, self.heatmap_path.as_deref());
+        } else if self.editor_was_open && !editor_open {
+            super::heatmap_file::flush_heatmap_if_dirty(
+                &self.heatmap,
+                self.heatmap_path.as_deref(),
+            );
+        }
+        self.editor_was_open = editor_open;
 
         #[cfg(target_os = "windows")]
         if let Some(keep_on_top) = &mut self.keep_on_top {
@@ -131,11 +147,19 @@ fn enable_dwm_per_pixel_alpha(cc: &eframe::CreationContext<'_>) {
 pub fn run(
     settings_store: Arc<dyn SettingsStore>,
     devices: Vec<DiscoveredDevice>,
+    heatmap: Arc<Heatmap>,
+    heatmap_path: Option<PathBuf>,
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] force_x11: bool,
 ) -> Result<(), eframe::Error> {
     #[cfg(target_os = "linux")]
     if force_x11 {
-        match run_inner(settings_store.clone(), devices.clone(), true) {
+        match run_inner(
+            settings_store.clone(),
+            devices.clone(),
+            Arc::clone(&heatmap),
+            heatmap_path.clone(),
+            true,
+        ) {
             Ok(()) => return Ok(()),
             Err(e) => {
                 eprintln!(
@@ -145,12 +169,14 @@ pub fn run(
             }
         }
     }
-    run_inner(settings_store, devices, false)
+    run_inner(settings_store, devices, heatmap, heatmap_path, false)
 }
 
 fn run_inner(
     settings_store: Arc<dyn SettingsStore>,
     devices: Vec<DiscoveredDevice>,
+    heatmap: Arc<Heatmap>,
+    heatmap_path: Option<PathBuf>,
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] force_x11: bool,
 ) -> Result<(), eframe::Error> {
     #[allow(unused_mut)]
@@ -208,22 +234,38 @@ fn run_inner(
             let ctx = cc.egui_ctx.clone();
             let ui_wake = UiWake::new(Arc::new(move || ctx.request_repaint()));
             let settings_requested = Arc::new(AtomicBool::new(false));
-            let tray_icon = super::tray::create_tray_icon({
-                let settings_requested = settings_requested.clone();
-                let ui_wake = ui_wake.clone();
-                Arc::new(move || {
-                    settings_requested.store(true, Ordering::Relaxed);
-                    ui_wake.request_repaint();
-                })
-            });
+            let tray_icon = super::tray::create_tray_icon(
+                {
+                    let settings_requested = settings_requested.clone();
+                    let ui_wake = ui_wake.clone();
+                    Arc::new(move || {
+                        settings_requested.store(true, Ordering::Relaxed);
+                        ui_wake.request_repaint();
+                    })
+                },
+                {
+                    let heatmap = Arc::clone(&heatmap);
+                    let heatmap_path = heatmap_path.clone();
+                    Arc::new(move || {
+                        super::heatmap_file::flush_heatmap_if_dirty(
+                            &heatmap,
+                            heatmap_path.as_deref(),
+                        );
+                    })
+                },
+            );
 
             let mut fonts = egui::FontDefinitions::default();
             add_phosphor_to_fonts(&mut fonts);
             cc.egui_ctx.set_fonts(fonts);
 
-            let app = DesktopOverlayApp::new(settings_requested, ui_wake, settings_store, devices);
+            let app = DesktopOverlayApp::new(settings_requested, ui_wake, settings_store, devices)
+                .with_heatmap(Some(Arc::clone(&heatmap)));
             Ok(Box::new(EframeApp {
                 app,
+                heatmap,
+                heatmap_path,
+                editor_was_open: false,
                 _tray: tray_icon,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 sized_to_monitor: false,

@@ -11,3 +11,6 @@ repository.workspace = true
 serde = { workspace = true }
 web-time = { workspace = true }
 egui-phosphor = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

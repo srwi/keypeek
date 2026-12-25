@@ -2712,6 +2712,7 @@ version = "0.11.1"
 dependencies = [
  "egui-phosphor",
  "serde",
+ "serde_json",
  "web-time",
 ]
 
@@ -2719,17 +2720,20 @@ dependencies = [
 name = "keypeek-desktop"
 version = "0.11.1"
 dependencies = [
+ "directories",
  "eframe",
  "egui 0.36.1",
  "egui_extras",
  "egui_glow",
  "gtk",
  "image",
+ "keypeek-core",
  "keypeek-presentation",
  "keypeek-protocol",
  "khronos-egl",
  "objc2-app-kit 0.3.2",
  "raw-window-handle",
+ "serde_json",
  "smithay-client-toolkit 0.21.1",
  "tray-icon",
  "wayland-client",

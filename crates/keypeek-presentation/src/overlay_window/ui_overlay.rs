@@ -3,8 +3,9 @@
 use crate::key_paint::{self, KeyDisplay, KeyPaintStyle};
 use crate::keymap_editor::{EditTarget, EditorState};
 use crate::settings::{LegendMode, Settings};
-use keypeek_core::{KeycodeKind, LayoutKey};
+use keypeek_core::{Heatmap, KeycodeKind, LayoutKey};
 use keypeek_protocol::Keyboard;
+use std::sync::Arc;
 
 /// Reusable view component that renders keyboard layer geometry and keys.
 pub struct OverlayView<'a> {
@@ -14,6 +15,7 @@ pub struct OverlayView<'a> {
     pub size: f32,
     pub hit_test_enabled: bool,
     pub pinned_layer: Option<usize>,
+    pub heatmap: Option<Arc<Heatmap>>,
 }
 
 impl<'a> OverlayView<'a> {
@@ -31,12 +33,19 @@ impl<'a> OverlayView<'a> {
             size,
             hit_test_enabled,
             pinned_layer: None,
+            heatmap: None,
         }
     }
 
     /// Sets an explicit pinned layer to display (e.g. from a web layer switcher).
     pub fn with_pinned_layer(mut self, pinned_layer: Option<usize>) -> Self {
         self.pinned_layer = pinned_layer;
+        self
+    }
+
+    /// Attaches an active heatmap for coloring keys and augmenting tooltips.
+    pub fn with_heatmap(mut self, heatmap: Option<Arc<Heatmap>>) -> Self {
+        self.heatmap = heatmap;
         self
     }
 
@@ -51,6 +60,7 @@ impl<'a> OverlayView<'a> {
             self.size,
             self.hit_test_enabled,
             pinned,
+            self.heatmap,
         )
     }
 }
@@ -73,10 +83,12 @@ pub fn draw_overlay_keys(
         size,
         hit_test_enabled,
         pinned,
+        None,
     )
 }
 
 /// Draws keyboard keys with an explicit pinned layer, active styles, layer highlighting, and hit-testing.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_overlay_keys_with_pinned(
     ui: &mut egui::Ui,
     keyboard: &Keyboard,
@@ -85,8 +97,11 @@ pub fn draw_overlay_keys_with_pinned(
     size: f32,
     hit_test_enabled: bool,
     pinned: Option<usize>,
+    heatmap: Option<Arc<Heatmap>>,
 ) -> egui::Response {
-    let style = KeyPaintStyle::from_settings(settings).with_unit(size);
+    let style = KeyPaintStyle::from_settings(settings)
+        .with_unit(size)
+        .with_heatmap(heatmap);
 
     let layout = keyboard.layout();
     let layout_size = layout.get_dimensions();
@@ -107,6 +122,11 @@ pub fn draw_overlay_keys_with_pinned(
     let live_preview_active = pinned.is_none() && settings.legend_mode == LegendMode::SingleLive;
     let shift_held = live_preview_active && keyboard.is_shift_held();
     let ralt_held = live_preview_active && keyboard.is_ralt_held();
+    let heatmap_max = style
+        .heatmap
+        .as_deref()
+        .map(|hm| hm.stats().1)
+        .unwrap_or(0);
 
     for key in &layout.keys {
         let (effective_layer, is_background_key) = match pinned {
@@ -114,10 +134,10 @@ pub fn draw_overlay_keys_with_pinned(
             None => keyboard.get_effective_key_layer(key.row, key.col),
         };
 
+        let action = keyboard.get_action(effective_layer as usize, key.row, key.col);
+
         // Transparent slot renders dimmed empty; absent slot is plain empty.
-        let transparent = keyboard
-            .get_action(effective_layer as usize, key.row, key.col)
-            .is_some()
+        let transparent = action.is_some()
             && keyboard
                 .get_key(effective_layer as usize, key.row, key.col)
                 .is_none();
@@ -133,12 +153,17 @@ pub fn draw_overlay_keys_with_pinned(
 
         let is_selected_for_edit = editor.is_key_targeted(key.row, key.col);
         let pressed = keyboard.is_key_pressed(key.row, key.col) || is_selected_for_edit;
-        let mut colors = style.colors_for(
-            layout_key.layer_ref.unwrap_or(effective_layer),
-            first_layer_key_kind,
-            is_background_key,
-            pressed,
-        );
+        let mut colors = if let Some(hm) = style.heatmap.as_deref() {
+            let count = action.as_ref().and_then(|spec| hm.count_for(spec));
+            style.heatmap_colors_for(count, heatmap_max, pressed)
+        } else {
+            style.colors_for(
+                layout_key.layer_ref.unwrap_or(effective_layer),
+                first_layer_key_kind,
+                is_background_key,
+                pressed,
+            )
+        };
 
         if transparent {
             colors = colors.ghosted();
@@ -153,10 +178,7 @@ pub fn draw_overlay_keys_with_pinned(
         let center = rect.center();
 
         // Only keys with a binding slot can be clicked.
-        let clickable = hit_test_enabled
-            && keyboard
-                .get_action(effective_layer as usize, key.row, key.col)
-                .is_some();
+        let clickable = hit_test_enabled && action.is_some();
         // Test visible face (shrunk by 0.06 unit margin).
         let face = rect.shrink(0.06 * size);
         let hovered = clickable
@@ -165,7 +187,14 @@ pub fn draw_overlay_keys_with_pinned(
                 .is_some_and(|p| face.contains(key_paint::rotate_point(p, center, -angle)));
         if hovered {
             hovered_key = Some((key.row, key.col, effective_layer as usize));
-            if let Some(tooltip) = key_tooltip(&layout_key, transparent) {
+            let base_tooltip = key_tooltip(&layout_key, transparent);
+            let tooltip = match (style.heatmap.as_deref(), action.as_ref(), transparent) {
+                (Some(hm), Some(spec), false) => {
+                    key_paint::format_heatmap_tooltip(base_tooltip, spec, hm)
+                }
+                _ => base_tooltip,
+            };
+            if let Some(tooltip) = tooltip {
                 show_pointer_tooltip(
                     ui,
                     ui.id().with(("overlay_key_tooltip", key.row, key.col)),

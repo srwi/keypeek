@@ -9,9 +9,9 @@ pub use picker::KEY_UNIT;
 pub use profile::{EditorProfile, FeatureManifest, LayerTapTarget, SidebarSection};
 
 use egui::Window;
-use keypeek_core::{KeySpec, KeycodeKind};
+use keypeek_core::{Heatmap, KeySpec, KeycodeKind};
 use keypeek_protocol::{Keyboard, WriteSupport};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 
 /// Target key position in the keymap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +107,10 @@ pub struct EditorState {
     pub closing: bool,
     /// Active search filter for key candidate groups.
     pub search_query: String,
+    /// Whether the heatmap visualization toggle is enabled while editing.
+    pub heatmap_enabled: bool,
+    /// Whether the user has clicked Reset once and is confirming the heatmap reset.
+    pub confirming_heatmap_reset: bool,
 }
 
 impl Default for EditorState {
@@ -121,6 +125,8 @@ impl Default for EditorState {
             lock_state: EditLockState::Idle,
             closing: false,
             search_query: String::new(),
+            heatmap_enabled: false,
+            confirming_heatmap_reset: false,
         }
     }
 }
@@ -213,6 +219,7 @@ impl EditorState {
 
     /// Switches the layer of the targeted key, if an edit target is active.
     pub fn select_layer(&mut self, keyboard: &Keyboard, layer_index: usize) {
+        self.confirming_heatmap_reset = false;
         if let Some(target) = self.target {
             if target.layer_index != layer_index {
                 self.retarget(keyboard, target.with_layer(layer_index));
@@ -236,6 +243,7 @@ impl EditorState {
         let is_already_open = self.is_open();
         self.target = Some(target);
         self.error = None;
+        self.confirming_heatmap_reset = false;
         if !is_already_open {
             self.search_query.clear();
         }
@@ -268,6 +276,7 @@ impl EditorState {
     }
 
     /// Renders the core editor body, optionally displaying the layer switcher header.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_editor_content(
         &mut self,
         ui: &mut egui::Ui,
@@ -276,6 +285,7 @@ impl EditorState {
         style: &crate::key_paint::KeyPaintStyle,
         target: EditTarget,
         show_layer_switcher: bool,
+        heatmap: Option<&Arc<Heatmap>>,
     ) {
         if let Some(error) = &self.error {
             ui.add_space(4.0);
@@ -285,7 +295,7 @@ impl EditorState {
         let is_enabled = self.overlay().is_none();
         ui.add_enabled_ui(is_enabled, |ui| {
             let target = if show_layer_switcher {
-                self.draw_editor_header(ui, keyboard, target, style)
+                self.draw_editor_header(ui, keyboard, target, style, heatmap)
             } else {
                 target
             };
@@ -312,6 +322,7 @@ impl EditorState {
         keyboard: &Keyboard,
         profile: &dyn EditorProfile,
         style: &crate::key_paint::KeyPaintStyle,
+        heatmap: Option<&Arc<Heatmap>>,
     ) {
         let Some(target) = self.target else {
             return;
@@ -331,7 +342,7 @@ impl EditorState {
             window = window.open(&mut open);
         }
         window.show(ctx, |ui| {
-            self.draw_editor_content(ui, keyboard, profile, style, target, true);
+            self.draw_editor_content(ui, keyboard, profile, style, target, true, heatmap);
         });
 
         if !open {
@@ -359,7 +370,7 @@ impl EditorState {
             .min_size(340.0)
             .show(ui, |ui| {
                 ui.add_space(6.0);
-                self.draw_editor_content(ui, keyboard, profile, style, target, false);
+                self.draw_editor_content(ui, keyboard, profile, style, target, false, None);
             });
     }
 
@@ -409,20 +420,52 @@ impl EditorState {
         }
     }
 
-    /// Draws layer switcher buttons across the top row.
+    /// Draws layer switcher buttons across the top row, with optional desktop heatmap controls.
     fn draw_editor_header(
         &mut self,
         ui: &mut egui::Ui,
         keyboard: &Keyboard,
         target: EditTarget,
         style: &crate::key_paint::KeyPaintStyle,
+        heatmap: Option<&Arc<Heatmap>>,
     ) -> EditTarget {
         let clicked = ui
             .push_id("layer_switcher", |ui| {
-                ui.horizontal(|ui| {
-                    draw_layer_switcher(ui, keyboard, Some(target.layer_index), None, style)
-                })
-                .inner
+                if let Some(hm) = heatmap {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 22.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            let supported = keyboard.supports_key_events();
+
+                            if self.heatmap_enabled && supported {
+                                self.draw_heatmap_reset_button(ui, hm, style);
+                            }
+
+                            self.draw_heatmap_toggle_button(ui, hm, supported, style);
+
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    draw_layer_switcher(
+                                        ui,
+                                        keyboard,
+                                        Some(target.layer_index),
+                                        None,
+                                        style,
+                                    )
+                                },
+                            )
+                            .inner
+                        },
+                    )
+                    .inner
+                } else {
+                    ui.horizontal(|ui| {
+                        draw_layer_switcher(ui, keyboard, Some(target.layer_index), None, style)
+                    })
+                    .inner
+                }
             })
             .inner;
 
@@ -432,6 +475,140 @@ impl EditorState {
         }
 
         target
+    }
+
+    fn draw_heatmap_toggle_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        heatmap: &Heatmap,
+        supported: bool,
+        style: &crate::key_paint::KeyPaintStyle,
+    ) {
+        let active = self.heatmap_enabled && supported;
+        let base_colors = style.colors_for(0, KeycodeKind::Modifier, false, false);
+        let (fill, border, stroke_width, icon_color) = if active {
+            (
+                egui::Color32::from_rgb(215, 105, 35),
+                egui::Color32::WHITE,
+                2.0_f32,
+                egui::Color32::WHITE,
+            )
+        } else {
+            (
+                base_colors.fill,
+                base_colors.border,
+                1.0_f32,
+                if supported {
+                    base_colors.font
+                } else {
+                    base_colors.font.gamma_multiply(0.45)
+                },
+            )
+        };
+
+        let text = egui::RichText::new(egui_phosphor::regular::FIRE)
+            .color(icon_color)
+            .size(13.0);
+        let button = egui::Button::new(text)
+            .fill(fill)
+            .stroke(egui::Stroke::new(stroke_width, border))
+            .corner_radius(4.0)
+            .min_size(egui::vec2(26.0, 22.0));
+
+        let (total_presses, _) = heatmap.stats();
+        let enabled_tooltip = format!(
+            "Heatmap ({} {})",
+            crate::key_paint::format_count(total_presses),
+            if total_presses == 1 {
+                "press"
+            } else {
+                "presses"
+            }
+        );
+
+        let response = ui
+            .push_id("heatmap_toggle_btn", |ui| ui.add_enabled(supported, button))
+            .inner
+            .on_hover_text(enabled_tooltip)
+            .on_disabled_hover_text("Heatmap unavailable: device does not report key events");
+
+        if supported && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            let highlight = fill.lerp_to_gamma(egui::Color32::WHITE, 0.45);
+            ui.painter().rect_stroke(
+                response.rect,
+                4.0,
+                egui::Stroke::new(stroke_width, highlight),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        if response.clicked() {
+            self.heatmap_enabled = !self.heatmap_enabled;
+            self.confirming_heatmap_reset = false;
+        }
+    }
+
+    fn draw_heatmap_reset_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        heatmap: &Heatmap,
+        style: &crate::key_paint::KeyPaintStyle,
+    ) {
+        let base_colors = style.colors_for(0, KeycodeKind::Modifier, false, false);
+        let (fill, border, stroke_width, icon_color, tooltip) = if self.confirming_heatmap_reset {
+            (
+                egui::Color32::from_rgb(195, 55, 45),
+                crate::key_paint::INVALID_SELECTION_BORDER,
+                2.0_f32,
+                egui::Color32::WHITE,
+                "Click again to reset heatmap",
+            )
+        } else {
+            (
+                base_colors.fill,
+                base_colors.border,
+                1.0_f32,
+                base_colors.font,
+                "Reset heatmap",
+            )
+        };
+
+        let text = egui::RichText::new(egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE)
+            .color(icon_color)
+            .size(13.0);
+        let button = egui::Button::new(text)
+            .fill(fill)
+            .stroke(egui::Stroke::new(stroke_width, border))
+            .corner_radius(4.0)
+            .min_size(egui::vec2(26.0, 22.0));
+
+        let response = ui
+            .push_id("heatmap_reset_btn", |ui| ui.add(button))
+            .inner
+            .on_hover_text(tooltip);
+
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            let highlight = fill.lerp_to_gamma(egui::Color32::WHITE, 0.45);
+            ui.painter().rect_stroke(
+                response.rect,
+                4.0,
+                egui::Stroke::new(stroke_width, highlight),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        if response.clicked() {
+            if self.confirming_heatmap_reset {
+                heatmap.reset();
+                self.confirming_heatmap_reset = false;
+            } else {
+                self.confirming_heatmap_reset = true;
+            }
+        } else if self.confirming_heatmap_reset && response.clicked_elsewhere() {
+            self.confirming_heatmap_reset = false;
+        }
     }
 
     /// Draws a centered spinner and status text during connecting, saving, or failed operations.

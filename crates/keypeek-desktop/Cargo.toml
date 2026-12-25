@@ -13,8 +13,11 @@ name = "keypeek"
 path = "src/main.rs"
 
 [dependencies]
+keypeek-core = { workspace = true }
 keypeek-protocol = { workspace = true, features = ["desktop"] }
 keypeek-presentation = { workspace = true, features = ["desktop"] }
+directories = { workspace = true }
+serde_json = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
 egui_extras = { workspace = true }

@@ -20,8 +20,22 @@ pub fn key_button(
     pressed: bool,
     style: &KeyPaintStyle,
 ) -> egui::Response {
+    key_button_with_tooltip(ui, rect, id, key, colors, pressed, style, key.tooltip_text())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn key_button_with_tooltip(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    id: egui::Id,
+    key: &LayoutKey,
+    colors: crate::key_paint::KeyColors,
+    pressed: bool,
+    style: &KeyPaintStyle,
+    tooltip: Option<String>,
+) -> egui::Response {
     let mut response = ui.interact(rect, id, egui::Sense::click());
-    if let Some(tooltip) = key.tooltip_text() {
+    if let Some(tooltip) = tooltip {
         response = response.on_hover_text_at_pointer(tooltip);
     }
     if ui.is_rect_visible(rect) {
@@ -76,6 +90,11 @@ pub fn picker_grid_refs(
 
     let (_, space_rect) = ui.allocate_space(egui::vec2(grid_width.max(KEY_UNIT), total_height));
     let origin = space_rect.min;
+    let heatmap_max = style
+        .heatmap
+        .as_deref()
+        .map(|hm| hm.stats().1)
+        .unwrap_or(0);
 
     for (i, candidate) in candidates.iter().enumerate() {
         let cell = egui::Rect::from_min_size(
@@ -93,20 +112,35 @@ pub fn picker_grid_refs(
 
         let pressed = selected.is_some_and(|s| s.action == &candidate.binding);
         let is_valid = selected.is_none_or(|s| s.valid);
-        let mut colors = style
-            .colors_for(
-                candidate.key.layer_ref.unwrap_or(0),
-                candidate.key.kind,
-                false,
-                pressed,
-            )
-            .ghosted_if(candidate.transparent);
+        let mut colors = if let Some(hm) = style.heatmap.as_deref() {
+            style
+                .heatmap_colors_for(hm.count_for(&candidate.binding), heatmap_max, pressed)
+                .ghosted_if(candidate.transparent)
+        } else {
+            style
+                .colors_for(
+                    candidate.key.layer_ref.unwrap_or(0),
+                    candidate.key.kind,
+                    false,
+                    pressed,
+                )
+                .ghosted_if(candidate.transparent)
+        };
 
         if pressed && !is_valid {
             colors = colors.with_invalid_selection();
         }
 
-        let response = key_button(
+        let tooltip = match (style.heatmap.as_deref(), candidate.transparent) {
+            (Some(hm), false) => key_paint::format_heatmap_tooltip(
+                candidate.key.tooltip_text(),
+                &candidate.binding,
+                hm,
+            ),
+            _ => candidate.key.tooltip_text(),
+        };
+
+        let response = key_button_with_tooltip(
             ui,
             cell,
             ui.id().with((id_salt, "cell", i)),
@@ -114,6 +148,7 @@ pub fn picker_grid_refs(
             colors,
             pressed,
             style,
+            tooltip,
         );
 
         if response.clicked() {

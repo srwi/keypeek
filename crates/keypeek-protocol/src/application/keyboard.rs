@@ -88,6 +88,10 @@ impl Keyboard {
         self.session.supports_live_layout_switching()
     }
 
+    pub fn supports_key_events(&self) -> bool {
+        self.session.supports_key_events()
+    }
+
     pub fn supports_multiple_layouts(&self) -> bool {
         self.supports_live_layout_switching() && self.layout_names().len() > 1
     }
@@ -181,6 +185,14 @@ impl Keyboard {
 
     pub fn set_config(&self, config: OverlayConfig) {
         self.domain.set_config(config);
+    }
+
+    pub fn set_heatmap(&self, heatmap: Option<Arc<keypeek_core::Heatmap>>) {
+        self.domain.set_heatmap(heatmap);
+    }
+
+    pub fn set_force_repaint_on_key(&self, force: bool) {
+        self.domain.set_force_repaint_on_key(force);
     }
 
     pub fn layout(&self) -> KeyboardLayout {

@@ -38,6 +38,7 @@ pub struct KeyboardSession {
     alive: Arc<AtomicBool>,
     write_support: WriteSupport,
     supports_live_layout_switching: bool,
+    supports_key_events: bool,
     action_filter: Option<ActionFilter>,
     protocol: Arc<Mutex<Box<dyn KeyboardProtocol>>>,
     #[cfg(target_arch = "wasm32")]
@@ -66,6 +67,7 @@ impl KeyboardSession {
 
         let write_support = protocol.write_support();
         let supports_live_layout_switching = protocol.supports_live_layout_switching();
+        let supports_key_events = protocol.supports_key_events();
         let action_filter = protocol.action_filter();
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -126,6 +128,7 @@ impl KeyboardSession {
             alive,
             write_support,
             supports_live_layout_switching,
+            supports_key_events,
             action_filter,
             protocol,
             #[cfg(target_arch = "wasm32")]
@@ -179,6 +182,10 @@ impl KeyboardSession {
 
     pub fn supports_live_layout_switching(&self) -> bool {
         self.supports_live_layout_switching
+    }
+
+    pub fn supports_key_events(&self) -> bool {
+        self.supports_key_events
     }
 
     pub fn is_action_supported(&self, action: &KeySpec) -> bool {
@@ -266,6 +273,7 @@ impl KeyboardSession {
             alive,
             write_support,
             supports_live_layout_switching: false,
+            supports_key_events: true,
             action_filter: None,
             protocol: Arc::new(Mutex::new(Box::new(
                 crate::test_utils::TestProtocol::default(),

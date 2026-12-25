@@ -5,6 +5,7 @@
 mod egl;
 mod input;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,6 +51,7 @@ use wayland_client::{
 
 use egui_glow::glow;
 
+use keypeek_core::Heatmap;
 use keypeek_presentation::{add_phosphor_to_fonts, DesktopOverlayApp, OverlayHost, SettingsStore};
 use keypeek_protocol::{DiscoveredDevice, UiWake};
 
@@ -89,6 +91,9 @@ struct WaylandApp {
 
     egui_ctx: egui::Context,
     app: DesktopOverlayApp,
+    heatmap: Arc<Heatmap>,
+    heatmap_path: Option<PathBuf>,
+    editor_was_open: bool,
     _tray: super::tray::Tray,
     input: InputState,
 
@@ -110,6 +115,8 @@ struct WaylandApp {
 pub fn run(
     settings_store: Arc<dyn SettingsStore>,
     devices: Vec<DiscoveredDevice>,
+    heatmap: Arc<Heatmap>,
+    heatmap_path: Option<PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init::<WaylandApp>(&conn)?;
@@ -166,15 +173,25 @@ pub fn run(
 
     let ui_wake = UiWake::new(Arc::new(move || ping.ping()));
     let settings_requested = Arc::new(AtomicBool::new(false));
-    let tray_icon = super::tray::create_tray_icon({
-        let settings_requested = settings_requested.clone();
-        let ui_wake = ui_wake.clone();
-        Arc::new(move || {
-            settings_requested.store(true, Ordering::Relaxed);
-            ui_wake.request_repaint();
-        })
-    });
-    let app = DesktopOverlayApp::new(settings_requested, ui_wake, settings_store, devices);
+    let tray_icon = super::tray::create_tray_icon(
+        {
+            let settings_requested = settings_requested.clone();
+            let ui_wake = ui_wake.clone();
+            Arc::new(move || {
+                settings_requested.store(true, Ordering::Relaxed);
+                ui_wake.request_repaint();
+            })
+        },
+        {
+            let heatmap = Arc::clone(&heatmap);
+            let heatmap_path = heatmap_path.clone();
+            Arc::new(move || {
+                super::heatmap_file::flush_heatmap_if_dirty(&heatmap, heatmap_path.as_deref());
+            })
+        },
+    );
+    let app = DesktopOverlayApp::new(settings_requested, ui_wake, settings_store, devices)
+        .with_heatmap(Some(Arc::clone(&heatmap)));
 
     let mut state = WaylandApp {
         registry_state: RegistryState::new(&globals),
@@ -187,6 +204,9 @@ pub fn run(
         pointer: None,
         egui_ctx,
         app,
+        heatmap,
+        heatmap_path,
+        editor_was_open: false,
         _tray: tray_icon,
         input: InputState::default(),
         egl: None,
@@ -290,6 +310,17 @@ impl WaylandApp {
             app.ui(&ctx, &mut host);
             ctx.end_pass()
         };
+
+        let editor_open = self.app.editor.is_open();
+        if self.heatmap.take_flush_now() {
+            super::heatmap_file::flush_heatmap_now(&self.heatmap, self.heatmap_path.as_deref());
+        } else if self.editor_was_open && !editor_open {
+            super::heatmap_file::flush_heatmap_if_dirty(
+                &self.heatmap,
+                self.heatmap_path.as_deref(),
+            );
+        }
+        self.editor_was_open = editor_open;
 
         let clear = self.app.clear_color().to_array();
         let primitives = ctx.tessellate(full_output.shapes, full_output.pixels_per_point);

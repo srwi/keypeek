@@ -76,14 +76,20 @@ fn build_tray_icon() -> TrayIcon {
     builder.build().unwrap()
 }
 
-pub fn create_tray_icon(on_settings: Arc<dyn Fn() + Send + Sync>) -> Tray {
+pub fn create_tray_icon(
+    on_settings: Arc<dyn Fn() + Send + Sync>,
+    on_quit: Arc<dyn Fn() + Send + Sync>,
+) -> Tray {
     thread::spawn({
         let on_settings = on_settings.clone();
         move || {
             while let Ok(event) = MenuEvent::receiver().recv() {
                 match event.id.0.as_str() {
                     "settings" => on_settings(),
-                    "quit" => process::exit(0),
+                    "quit" => {
+                        on_quit();
+                        process::exit(0);
+                    }
                     _ => {}
                 }
             }

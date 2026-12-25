@@ -1,7 +1,8 @@
 //! Shared key rendering engine for the overlay and keycode pickers.
 
 use crate::settings::{LegendMode, Settings, ThemeColor, ThemeSettings};
-use keypeek_core::{BorderStyle, KeycodeKind, Label, LayoutKey};
+use keypeek_core::{BorderStyle, Heatmap, KeySpec, KeycodeKind, Label, LayoutKey};
+use std::sync::Arc;
 
 /// Border color for invalid key selection in the keymap editor.
 pub const INVALID_SELECTION_BORDER: egui::Color32 = egui::Color32::from_rgb(235, 190, 40);
@@ -108,6 +109,8 @@ pub struct KeyPaintStyle {
     pub auto_fit_before_ellipsis: bool,
     /// Color theme settings.
     pub theme: ThemeSettings,
+    /// Active heatmap overlay/picker data, if enabled.
+    pub heatmap: Option<Arc<Heatmap>>,
 }
 
 impl KeyPaintStyle {
@@ -119,12 +122,19 @@ impl KeyPaintStyle {
             live_legends: settings.legend_mode == LegendMode::SingleLive,
             auto_fit_before_ellipsis: settings.auto_fit_before_ellipsis,
             theme: settings.theme.clone(),
+            heatmap: None,
         }
     }
 
     /// Sets the key unit size in pixels.
     pub fn with_unit(mut self, unit: f32) -> Self {
         self.unit = unit;
+        self
+    }
+
+    /// Attaches an active heatmap to color keys and augment tooltips.
+    pub fn with_heatmap(mut self, heatmap: Option<Arc<Heatmap>>) -> Self {
+        self.heatmap = heatmap;
         self
     }
 
@@ -177,6 +187,117 @@ impl KeyPaintStyle {
             invalid: false,
             pressed: false,
         }
+    }
+
+    /// Calculates heatmap colors for a key based on its press count relative to `max_count`.
+    pub fn heatmap_colors_for(
+        &self,
+        count: Option<u64>,
+        max_count: u64,
+        selected: bool,
+    ) -> KeyColors {
+        let alpha = self.theme.layer_colors[0].a;
+        let theme_font: egui::Color32 = self.theme.font_color.into();
+
+        let (fill, font) = match count {
+            None => (
+                ThemeColor::new(48, 48, 52, alpha).into(),
+                theme_font.gamma_multiply(0.55),
+            ),
+            Some(0) => (
+                ThemeColor::new(72, 72, 76, alpha).into(),
+                egui::Color32::WHITE,
+            ),
+            Some(c) => {
+                let t = if max_count <= 1 {
+                    1.0
+                } else {
+                    ((c as f32 + 1.0).ln() / (max_count as f32 + 1.0).ln()).clamp(0.0, 1.0)
+                };
+                const LOW: (u8, u8, u8) = (110, 68, 45);
+                const MID: (u8, u8, u8) = (215, 105, 35);
+                const HIGH: (u8, u8, u8) = (235, 55, 45);
+                let (r, g, b) = if t < 0.5 {
+                    lerp_rgb(LOW, MID, t * 2.0)
+                } else {
+                    lerp_rgb(MID, HIGH, (t - 0.5) * 2.0)
+                };
+                (ThemeColor::new(r, g, b, alpha).into(), egui::Color32::WHITE)
+            }
+        };
+
+        if selected {
+            KeyColors {
+                fill,
+                border: egui::Color32::WHITE,
+                border_thickness: 0.035 * self.unit,
+                font,
+                invalid: false,
+                pressed: true,
+            }
+        } else {
+            KeyColors {
+                fill,
+                border: fill.lerp_to_gamma(egui::Color32::BLACK, 0.25),
+                border_thickness: 1.0,
+                font,
+                invalid: false,
+                pressed: false,
+            }
+        }
+    }
+}
+
+fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
+    let lerp = |x: u8, y: u8| -> u8 {
+        (x as f32 + (y as f32 - x as f32) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    (lerp(a.0, b.0), lerp(a.1, b.1), lerp(a.2, b.2))
+}
+
+/// Formats an integer count with comma thousands separators (e.g. `12,480`).
+pub fn format_count(n: u64) -> String {
+    let digits = n.to_string();
+    let len = digits.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (len - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Appends heatmap count and percentage (or exclusion note) as a second tooltip line.
+pub fn format_heatmap_tooltip(
+    base_tooltip: Option<String>,
+    spec: &KeySpec,
+    heatmap: &Heatmap,
+) -> Option<String> {
+    let line2 = match heatmap.count_for(spec) {
+        Some(count) => {
+            let (total, _) = heatmap.stats();
+            let pct = if total > 0 {
+                (count as f64 / total as f64) * 100.0
+            } else {
+                0.0
+            };
+            let noun = if count == 1 { "press" } else { "presses" };
+            if keypeek_core::is_dual_role_spec(spec) {
+                format!("Tap: {} {} ({pct:.1}%)", format_count(count), noun)
+            } else {
+                format!("{} {} ({pct:.1}%)", format_count(count), noun)
+            }
+        }
+        None => "Excluded from heatmap (modifier / layer)".to_string(),
+    };
+
+    match base_tooltip {
+        Some(base) if !base.is_empty() => Some(format!("{base}\n{line2}")),
+        _ => Some(line2),
     }
 }
 
@@ -807,5 +928,87 @@ mod tests {
         assert_eq!(style, BorderStyle::Solid);
         assert_eq!(stroke.color, expected_border);
         assert_eq!(stroke.width, expected_thickness);
+    }
+
+    #[test]
+    fn heatmap_colors_separate_states_and_increase_monotonically() {
+        let style = KeyPaintStyle::from_settings(&Settings::default()).with_unit(60.0);
+
+        let excluded = style.heatmap_colors_for(None, 100, false);
+        let unused = style.heatmap_colors_for(Some(0), 100, false);
+        let low = style.heatmap_colors_for(Some(1), 100, false);
+        let mid = style.heatmap_colors_for(Some(10), 100, false);
+        let high = style.heatmap_colors_for(Some(100), 100, false);
+
+        assert_ne!(excluded.fill, unused.fill);
+        assert_ne!(unused.fill, low.fill);
+        assert_ne!(low.fill, mid.fill);
+        assert_ne!(mid.fill, high.fill);
+
+        // Red channel increases monotonically from low -> mid -> high
+        assert!(low.fill.r() < mid.fill.r());
+        assert!(mid.fill.r() < high.fill.r());
+
+        // Excluded keys have dimmed font, active/unused keys use white font
+        assert_eq!(unused.font, egui::Color32::WHITE);
+        assert_eq!(high.font, egui::Color32::WHITE);
+        assert!(excluded.font.a() < egui::Color32::WHITE.a());
+
+        // Selected keeps fill unchanged and draws thick white border
+        let selected = style.heatmap_colors_for(Some(10), 100, true);
+        assert_eq!(selected.fill, mid.fill);
+        assert_eq!(selected.border, egui::Color32::WHITE);
+        assert!((selected.border_thickness - 0.035 * 60.0).abs() < 1e-4);
+        assert!(selected.pressed);
+    }
+
+    #[test]
+    fn format_count_and_tooltip_cover_regular_dual_role_and_excluded() {
+        assert_eq!(format_count(0), "0");
+        assert_eq!(format_count(42), "42");
+        assert_eq!(format_count(1_000), "1,000");
+        assert_eq!(format_count(12_480), "12,480");
+        assert_eq!(format_count(1_234_567), "1,234,567");
+
+        let hm = Heatmap::new();
+        let a = KeySpec::KeyPress {
+            key: keypeek_core::HidKey::keyboard(0x04),
+            modifiers: keypeek_core::Modifiers::default(),
+        };
+        let b = KeySpec::KeyPress {
+            key: keypeek_core::HidKey::keyboard(0x05),
+            modifiers: keypeek_core::Modifiers::default(),
+        };
+        hm.record(a.clone());
+        hm.record(b.clone());
+        hm.record(b.clone());
+        hm.record(b.clone());
+
+        assert_eq!(
+            format_heatmap_tooltip(Some("A".to_string()), &a, &hm),
+            Some("A\n1 press (25.0%)".to_string())
+        );
+
+        let mt_b = KeySpec::ModTap {
+            hold: keypeek_core::Modifiers {
+                ctrl: true,
+                ..Default::default()
+            },
+            tap: keypeek_core::HidKey::keyboard(0x05),
+            tap_modifiers: keypeek_core::Modifiers::default(),
+        };
+        assert_eq!(
+            format_heatmap_tooltip(Some("MT(Ctrl, B)".to_string()), &mt_b, &hm),
+            Some("MT(Ctrl, B)\nTap: 3 presses (75.0%)".to_string())
+        );
+
+        let lshift = KeySpec::KeyPress {
+            key: keypeek_core::HidKey::keyboard(0xE1),
+            modifiers: keypeek_core::Modifiers::default(),
+        };
+        assert_eq!(
+            format_heatmap_tooltip(Some("Left Shift".to_string()), &lshift, &hm),
+            Some("Left Shift\nExcluded from heatmap (modifier / layer)".to_string())
+        );
     }
 }

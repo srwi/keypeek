@@ -1,3 +1,4 @@
+pub mod heatmap;
 pub mod key_matrix;
 pub mod key_presenter;
 pub mod key_spec;
@@ -7,6 +8,9 @@ pub mod layout;
 pub mod layout_key;
 pub mod visibility;
 
+pub use heatmap::{
+    heatmap_target_spec, is_dual_role_spec, Heatmap, HeatmapData, HeatmapEntry, KeyPressTracker,
+};
 pub use key_matrix::KeyMatrix;
 pub use key_presenter::KeyPresenter;
 pub use key_spec::{

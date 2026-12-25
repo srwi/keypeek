@@ -306,6 +306,11 @@ pub trait KeyboardProtocol: Send {
     fn supports_live_layout_switching(&self) -> bool {
         false
     }
+
+    /// Returns whether the protocol reports physical key press/release events.
+    fn supports_key_events(&self) -> bool {
+        true
+    }
 }
 
 pub trait Reopener: Send + Sync {

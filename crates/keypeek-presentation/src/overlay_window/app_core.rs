@@ -8,6 +8,7 @@ use super::ui_overlay::OverlayView;
 use crate::key_paint::KeyPaintStyle;
 use crate::keymap_editor::{EditorProfile, EditorState};
 use crate::settings::SettingsStore;
+use keypeek_core::Heatmap;
 use keypeek_protocol::connection_manager::{
     ConnectOutcome, ConnectionEvent, DeviceConnectionManager,
 };
@@ -26,6 +27,7 @@ pub struct KeyPeekAppCore {
     pub settings_store: Arc<dyn SettingsStore>,
     pub connection_mgr: DeviceConnectionManager,
     pub editor: EditorState,
+    pub heatmap: Option<Arc<Heatmap>>,
 }
 
 impl KeyPeekAppCore {
@@ -48,6 +50,21 @@ impl KeyPeekAppCore {
             settings_store,
             connection_mgr: DeviceConnectionManager::new(available_devices, ui_wake),
             editor: EditorState::new(),
+            heatmap: None,
+        }
+    }
+
+    /// Attaches a shared heatmap aggregate to be bound to connected keyboards and displayed in the editor.
+    pub fn with_heatmap(mut self, heatmap: Option<Arc<Heatmap>>) -> Self {
+        self.heatmap = heatmap;
+        self
+    }
+
+    fn active_heatmap(&self, keyboard: &Keyboard) -> Option<Arc<Heatmap>> {
+        if self.editor.is_open() && self.editor.heatmap_enabled && keyboard.supports_key_events() {
+            self.heatmap.clone()
+        } else {
+            None
         }
     }
 
@@ -141,13 +158,15 @@ impl KeyPeekAppCore {
 
     /// Schedules a repaint when the overlay visibility timer expires.
     pub fn schedule_overlay_repaint(&self, ctx: &egui::Context) {
-        if self.is_any_window_open() {
-            return;
-        }
-
+        let any_open = self.is_any_window_open();
         let Some(keyboard) = self.connection_mgr.connected_keyboard() else {
             return;
         };
+
+        keyboard.set_force_repaint_on_key(any_open);
+        if any_open {
+            return;
+        }
 
         if let Some(delay) = keyboard.overlay_changes_in(Instant::now()) {
             ctx.request_repaint_after(delay);
@@ -176,6 +195,9 @@ impl KeyPeekAppCore {
                 ConnectionEvent::Connected => {
                     self.ui.clear_alerts();
                     self.sync_visual_settings();
+                    if let Some(kbd) = self.connection_mgr.connected_keyboard() {
+                        kbd.set_heatmap(self.heatmap.clone());
+                    }
                 }
                 ConnectionEvent::ConnectionFailed(e) => {
                     self.ui.set_error(e.clone());
@@ -194,6 +216,10 @@ impl KeyPeekAppCore {
             self.close_editor();
         }
 
+        if let Some(kbd) = self.connection_mgr.connected_keyboard() {
+            kbd.set_force_repaint_on_key(self.is_any_window_open());
+        }
+
         event
     }
 
@@ -204,6 +230,7 @@ impl KeyPeekAppCore {
         size: f32,
         hit_test_enabled: bool,
     ) -> OverlayView<'a> {
+        let active_heatmap = self.active_heatmap(keyboard);
         OverlayView::new(
             keyboard,
             &mut self.editor,
@@ -211,6 +238,7 @@ impl KeyPeekAppCore {
             size,
             hit_test_enabled,
         )
+        .with_heatmap(active_heatmap)
     }
 
     /// Creates a `KeyPaintStyle` for the specified unit size from active settings.
@@ -226,8 +254,12 @@ impl KeyPeekAppCore {
         profile: &dyn EditorProfile,
     ) {
         if self.editor.is_open() {
-            let style = self.paint_style(crate::keymap_editor::KEY_UNIT);
-            self.editor.draw_window(ctx, keyboard, profile, &style);
+            let active_heatmap = self.active_heatmap(keyboard);
+            let style = self
+                .paint_style(crate::keymap_editor::KEY_UNIT)
+                .with_heatmap(active_heatmap);
+            self.editor
+                .draw_window(ctx, keyboard, profile, &style, self.heatmap.as_ref());
         }
     }
 
