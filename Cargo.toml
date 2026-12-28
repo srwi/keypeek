@@ -33,6 +33,9 @@ prost = "0.14"
 lzma-rs = "0.3"
 qmk-via-api = { version = "0.10.1", default-features = false }
 zmk-studio-api = { version = "0.6.1", default-features = false }
+kanata-parser = { version = "1.1131.0", default-features = false, features = ["cmd", "zippychord"] }
+kanata-keyberon = { version = "1.1131.0", default-features = false }
+kanata-tcp-protocol = { version = "1.1131.0", default-features = false }
 
 # GUI & Graphics
 egui = "0.36.1"

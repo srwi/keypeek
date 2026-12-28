@@ -1,6 +1,7 @@
 #[cfg(feature = "directories")]
 use directories::ProjectDirs;
 use ini::Ini;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -264,6 +265,7 @@ pub struct Settings {
     pub visible_layers: LayerMask,
     pub theme: ThemeSettings,
     pub legend_mode: LegendMode,
+    pub preferred_layouts: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -282,6 +284,7 @@ impl Default for Settings {
             visible_layers: LayerMask::ALL,
             theme: ThemeSettings::default(),
             legend_mode: LegendMode::Stacked,
+            preferred_layouts: BTreeMap::new(),
         }
     }
 }
@@ -326,6 +329,14 @@ impl Settings {
         }
         section.set("font_color", self.theme.font_color.to_string());
         section.set("legend_mode", self.legend_mode.to_string());
+        if !self.preferred_layouts.is_empty() {
+            let mut layouts_section = conf.with_section(Some("layouts"));
+            for (device_id, layout_name) in &self.preferred_layouts {
+                if !device_id.is_empty() && !layout_name.is_empty() {
+                    layouts_section.set(device_id, layout_name);
+                }
+            }
+        }
         conf
     }
 
@@ -387,6 +398,15 @@ impl Settings {
         if let Some(val) = section.get("legend_mode") {
             if let Ok(parsed) = val.parse() {
                 s.legend_mode = parsed;
+            }
+        }
+        if let Some(layouts_section) = conf.section(Some("layouts")) {
+            for (key, val) in layouts_section.iter() {
+                let key = key.trim();
+                let val = val.trim();
+                if !key.is_empty() && !val.is_empty() {
+                    s.preferred_layouts.insert(key.to_string(), val.to_string());
+                }
             }
         }
         Some(s)
@@ -529,6 +549,10 @@ mod tests {
             margin: 25,
             visible_layers: LayerMask(0x0000000f),
             legend_mode: LegendMode::SingleLive,
+            preferred_layouts: BTreeMap::from([
+                ("via_1234_5678".to_string(), "VIA (ISO)".to_string()),
+                ("tcp_daemon".to_string(), "ISO TKL".to_string()),
+            ]),
             ..Default::default()
         };
         original.theme.font_color = ThemeColor::new(10, 20, 30, 40);

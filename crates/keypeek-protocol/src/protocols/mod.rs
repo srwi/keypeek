@@ -334,6 +334,21 @@ pub enum ConnectionSpec {
         pid: u16,
         transport: ZmkTransportConfig,
     },
+    Kanata {
+        config_path: Option<std::path::PathBuf>,
+        address: Option<std::net::SocketAddr>,
+    },
+}
+
+impl ConnectionSpec {
+    /// Sets the external layout/configuration file path on specs that accept one.
+    pub fn set_layout_file(&mut self, path: &str) {
+        match self {
+            Self::Via { json_path, .. } => *json_path = path.to_string(),
+            Self::Kanata { config_path, .. } => *config_path = Some(path.into()),
+            Self::Vial { .. } | Self::Zmk { .. } => {}
+        }
+    }
 }
 
 #[cfg(test)]

@@ -282,8 +282,7 @@ pub async fn finish_zmk_web_connection(
     let protocol = connect_web_zmk(transport, vid, pid, event_rx, telemetry_hid).await?;
     let discovered = DiscoveredDevice {
         base_name,
-        vid,
-        pid,
+        usb_id: Some((vid, pid)),
         driver_id: "zmk",
         protocol_label,
         requires_layout_file: false,

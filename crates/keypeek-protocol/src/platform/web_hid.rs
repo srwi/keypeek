@@ -634,8 +634,7 @@ pub async fn request_and_connect_device(
 
     let discovered = DiscoveredDevice {
         base_name: base_name.clone(),
-        vid,
-        pid,
+        usb_id: Some((vid, pid)),
         driver_id: "qmk",
         protocol_label: "WebHID",
         requires_layout_file: false,
@@ -684,8 +683,7 @@ pub async fn connect_via_with_layout(
     overlay_config: OverlayConfig,
     ui_wake: UiWake,
 ) -> Result<ConnectedWebDevice, DeviceError> {
-    let vid = device.vid;
-    let pid = device.pid;
+    let (vid, pid) = device.usb_id.unwrap_or((0, 0));
 
     let outcome =
         crate::firmware::qmk::web::connect_web_qmk(transport, vid, pid, Some(&layout_json)).await?;
